@@ -1,0 +1,135 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # -------------------------------------------------------------
+  # 1. CI - Backend Tests & Compilation Verification
+  # -------------------------------------------------------------
+  test-backend:
+    name: Backend Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: backend/go.sum
+
+      - name: Download Go Modules
+        run: |
+          cd backend
+          go mod download
+          go mod verify
+
+      - name: Run Go Unit Tests
+        run: |
+          cd backend
+          go test -v ./...
+
+      - name: Verify Binary Compilation
+        run: |
+          cd backend
+          CGO_ENABLED=0 go build -ldflags="-s -w" -o /tmp/api ./cmd/api/main.go
+
+  # -------------------------------------------------------------
+  # 2. CI - Frontend Dependencies & Svelte Production Build
+  # -------------------------------------------------------------
+  test-frontend:
+    name: Frontend Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Install Frontend Dependencies
+        run: |
+          cd frontend
+          pnpm install --frozen-lockfile
+
+      - name: Build Svelte PWA
+        run: |
+          cd frontend
+          pnpm build
+
+  # -------------------------------------------------------------
+  # 3. CD - Automated Deployment to VPS via SSH
+  # -------------------------------------------------------------
+  deploy:
+    name: Deploy to VPS
+    needs: [test-backend, test-frontend]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to VPS via SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${SSH_PORT:-22}" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+          ssh -i ~/.ssh/deploy_key -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" '
+            set -e
+            APP_DIR="/home/ubuntu/application/dunia-snack"
+            mkdir -p /home/ubuntu/application
+
+            if [ ! -d "$APP_DIR/.git" ]; then
+              echo "Cloning repository..."
+              git clone https://github.com/Yayanjay/dunia-snack.git "$APP_DIR"
+            fi
+
+            cd "$APP_DIR"
+            echo "Pulling latest changes from main..."
+            git fetch origin main
+            git reset --hard origin/main
+
+            if [ ! -f .env ]; then
+              echo "Setting up initial .env..."
+              cp .env.production.example .env
+              DB_PASS=$(openssl rand -hex 16)
+              SECRET=$(openssl rand -hex 32)
+              sed -i "s/GantiDenganPasswordDatabaseAcakMinimal24Karakter!/$DB_PASS/" .env
+              sed -i "s/GantiDenganRandomHexSecretMin64CharUntukSigningToken/$SECRET/" .env
+              if ! grep -q "FRONTEND_PORT" .env; then
+                echo "FRONTEND_PORT=8085" >> .env
+              fi
+            fi
+
+            echo "Building and restarting Docker containers..."
+            docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
+
+            echo "Waiting for services to become healthy..."
+            sleep 8
+            docker compose -f docker-compose.prod.yml ps
+
+            echo "Checking backend health status..."
+            docker exec dunia_snack_backend curl -sf http://localhost:8081/api/health || echo "Backend starting up..."
+
+            echo "Deployment to VPS completed successfully!"
+          '
