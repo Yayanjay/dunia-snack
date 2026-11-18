@@ -1,0 +1,40 @@
+# Environment files
+.env
+.env.*
+!.env.production.example
+backend/.env
+frontend/.env
+
+# OS files
+.DS_Store
+Thumbs.db
+*.DS_Store
+
+# Go binaries & build artifacts
+backend/api
+backend/bin/
+backend/tmp/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Node / Svelte
+node_modules/
+frontend/node_modules/
+frontend/.svelte-kit/
+frontend/build/
+frontend/dist/
+dist/
+.pnpm-debug.log*
+
+# Logs
+*.log
+backend/*.log
+frontend/*.log
+
+# Database / Docker volumes
+pgdata/

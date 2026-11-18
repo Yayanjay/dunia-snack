@@ -1,0 +1,25 @@
+{
+    email admin@example.com
+}
+
+{$DOMAIN:localhost} {
+    encode gzip zstd
+
+    # Security Headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    # API Proxy to Go Backend
+    handle /api/* {
+        reverse_proxy backend:8081
+    }
+
+    # SPA Fallback & Static Assets to Frontend Container
+    handle {
+        reverse_proxy frontend:80
+    }
+}

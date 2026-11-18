@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dunia_snack_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dunia
+      POSTGRES_PASSWORD: dunia_password
+      POSTGRES_DB: dunia_snack_db
+    ports:
+      - "5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dunia -d dunia_snack_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
