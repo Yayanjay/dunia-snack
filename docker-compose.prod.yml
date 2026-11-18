@@ -52,7 +52,7 @@ services:
     container_name: dunia_snack_frontend
     restart: always
     ports:
-      - "${FRONTEND_PORT:-8085}:80"
+      - "127.0.0.1:${FRONTEND_PORT:-8085}:80"
       # If using SSL via direct cert mount:
       # - "443:443"
     depends_on:
