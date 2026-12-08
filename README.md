@@ -1,67 +1,46 @@
-# 🍿 Dunia Snack ERP
+# Dunia Snack ERP v2.1
 
-Sistem ERP & Point of Sale (POS) modern, aman, dan presisi untuk bisnis repacking snack curah/bal-balan ke kemasan retail (*standing pouch*). Dilengkapi pelacakan HPP dinamis (*Cost of Goods Sold*), formula penyerapan remah (*waste absorption*), manajemen *Bill of Materials* (BOM) kemasan, kasir toko kilat, dan audit stok fisik (*stock opname*).
+Sistem POS meja kantor, kalkulasi HPP repacking, dan kontrol stok berbasis **Go + SQLite + Svelte 5 (Monochrome Studio PWA)**.
 
----
+## Fitur Utama
+- **Hybrid Mobile vs Desktop:**
+  - **HP (`< 900px`):** Fokus transaksi customer (`Kasir` dengan standing-pouch grid, `Stok Meja`, `Ringkasan`, `Riwayat`, dan tombol 2-tap `Ngemil / Rusak`) tanpa menu backoffice.
+  - **Laptop / Desktop (`>= 900px`):** Expandable sidebar penuh termasuk **Kulakan Multi-Pack** (`3 × 1kg`, `5 × 1kg` + ongkir -> `Rp/g`), **Studio Repack 1 Layar** (live preview HPP & cek BOM kemasan), **Katalog & Resep BOM Inline**, **Tutup Meja Kejujuran**, dan **Laporan Waterfall Laba Rugi**.
+- **SQLite Single-File ACID:** Menggunakan `modernc.org/sqlite` (WAL mode, `BEGIN IMMEDIATE`, raw parameterized SQL tanpa ORM) dan kalkulasi uang berbasis `shopspring/decimal` (tanpa `float64`).
 
-## 🚀 Fitur Utama
+## Menjalankan Secara Lokal
 
-- **📦 Sesi Repacking Dinamis**: Konversi karung bal-balan mentah ke kemasan retail (Small 50g, Regular 100g) dengan penyerapan otomatis remah/hancur (*zero-loss costing*).
-- **🛒 Point of Sale (POS) Kasir**: Kasir responsif mobile & desktop, kalkulasi kembalian otomatis, struk digital, dan penguncian HPP *real-time*.
-- **📊 Dashboard & Analitik Laba**: Metrik omset harian/bulanan, laba kotor, laba bersih riil setelah prive/susut, dan *top-selling items*.
-- **🏷️ Manajemen Katalog & BOM**: Kelola master produk snack, varian SKU pack, dan bahan kemasan (standing pouch, label stiker, sarung tangan).
-- **📋 Inventaris & Opname**: Audit stok fisik periodik, kalkulasi selisih susut/surplus, dan pencatatan konsumsi owner (*prive ngemil*).
-- **🔒 Keamanan Kelas Produksi**: Proteksi 6-digit Store PIN, token sesi berbasis HMAC-SHA256, anti-brute force delay, input sanitization, dan *single source of truth* PostgreSQL.
-
----
-
-## 🛠️ Tech Stack
-
-- **Backend**: Golang (Go 1.23 / 1.24), `chi/v5` router, `pgx/v5` pool (Raw SQL, No ORM).
-- **Frontend**: Svelte 5 + Vite, Tailwind CSS, Plus Jakarta Sans, Google Material Symbols.
-- **Database**: PostgreSQL 16 Alpine.
-- **Testing**: Python 3 Automated E2E & Security Audit Test Suite, Go standard test runner.
-
----
-
-## ⚡ Panduan Menjalankan Lokal
-
-### 1. Prasyarat
-- Docker & Docker Compose
-- Go 1.23+
-- Node.js 20+ & pnpm
-
-### 2. Database (PostgreSQL)
-```bash
-docker compose up -d postgres
-```
-
-### 3. Backend API
+### 1. Backend API (Go + SQLite)
 ```bash
 cd backend
-cp .env.production.example .env
-go run cmd/api/main.go
-# Server berjalan di http://localhost:8081
+APP_PIN=123456 go run ./cmd/api/main.go
 ```
+Database otomatis dibuat di `./backend/data/dunia_snack.db` lengkap dengan 13 tabel dan katalog awal (3 snack × 2 varian + 4 bahan kemasan).
 
-### 4. Frontend Client
+### 2. Frontend Dev Server (Svelte 5 + Vite)
 ```bash
 cd frontend
 pnpm install
 pnpm dev
-# Client berjalan di http://localhost:5175
 ```
+Buka `http://localhost:5173` dan login memakai PIN default `123456` (Vite otomatis mem-proxy `/api` ke `:8081`).
 
----
-
-## 🧪 Pengujian Otomatis
-
-Jalankan seluruh rangkaian 32 skenario pengujian (integrasi, costing, otentikasi, security audit):
+## Menjalankan Tes & Build Produksi
 ```bash
-./run_tests.sh
+# Backend unit & end-to-end SQLite integration tests
+cd backend && go test -v ./...
+
+# Frontend production bundle
+cd frontend && pnpm build
 ```
 
----
-
-## 📄 Lisensi
-Hak Cipta © 2026 Dunia Snack. All rights reserved.
+## Deploy Produksi (Docker Compose + SQLite)
+```bash
+cp .env.production.example .env
+# Isi APP_PIN, APP_SECRET, dan DOMAIN
+docker compose -f docker-compose.prod.yml up -d --build
+```
+Backup konsisten dapat dijalankan dengan:
+```bash
+./deploy/scripts/backup-db.sh
+```

@@ -38,3 +38,9 @@ frontend/*.log
 
 # Database / Docker volumes
 pgdata/
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3

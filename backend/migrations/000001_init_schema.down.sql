@@ -1,0 +1,13 @@
+DROP TABLE IF EXISTS stock_adjustments;
+DROP TABLE IF EXISTS stock_opname_items;
+DROP TABLE IF EXISTS stock_opnames;
+DROP TABLE IF EXISTS sale_items;
+DROP TABLE IF EXISTS sales;
+DROP TABLE IF EXISTS repacking_outputs;
+DROP TABLE IF EXISTS repacking_batches;
+DROP TABLE IF EXISTS packaging_purchases;
+DROP TABLE IF EXISTS bulk_purchases;
+DROP TABLE IF EXISTS variant_packaging_bom;
+DROP TABLE IF EXISTS packaging_materials;
+DROP TABLE IF EXISTS product_variants;
+DROP TABLE IF EXISTS products;

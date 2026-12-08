@@ -1,4 +1,4 @@
-package service_test
+package service
 
 import (
 	"testing"
@@ -6,55 +6,79 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-func TestHPPFormula(t *testing.T) {
-	// Scenario from PRD.md Scenario 11:
-	// Bulk purchase: 5kg for Rp 150.000 -> cost_per_gram = 30.00
-	grossWeight := decimal.NewFromFloat(5000)
-	totalCost := decimal.NewFromFloat(150000)
-	costPerGram := totalCost.Div(grossWeight) // 30.000000
-
-	if !costPerGram.Equal(decimal.NewFromInt(30)) {
-		t.Fatalf("expected cost_per_gram = 30, got %s", costPerGram)
+func TestCalcBulkPurchaseMultiPack(t *testing.T) {
+	// Scenario: Supplier sells 1 kg bags, owner buys 3 x 1kg @ Rp 35.000 + ongkir Rp 15.000
+	gross, total, cpg, err := CalcBulkPurchase(1000, 3, 35000, 15000)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-
-	// Repack session:
-	// weight_used = 1000g (1 kg)
-	// waste_weight = 40g
-	// owner_tasting = 20g
-	// units_produced = 20
-	// packaging: pouch Rp 350 + sticker Rp 150 = Rp 500 per unit
-	weightUsed := decimal.NewFromFloat(1000)
-	wasteWeight := decimal.NewFromFloat(40)
-	ownerTasting := decimal.NewFromFloat(20)
-	unitsProduced := 20
-	pkgCostPerUnit := decimal.NewFromFloat(500)
-
-	// Owner tasting cost (separate prive adjustment, NOT absorbed into pack HPP)
-	ownerTastingCost := ownerTasting.Mul(costPerGram).Round(2) // 20 * 30 = 600.00
-	expectedTastingCost := decimal.NewFromInt(600)
-	if !ownerTastingCost.Equal(expectedTastingCost) {
-		t.Errorf("expected tasting cost %s, got %s", expectedTastingCost, ownerTastingCost)
+	if gross != 3000 {
+		t.Fatalf("expected grossWeight=3000, got %d", gross)
 	}
-
-	// Absorbed bulk weight into packs: weight_used - owner_tasting = 980g
-	// (Waste 40g is absorbed into the produced packs)
-	absorbedGrams := weightUsed.Sub(ownerTasting) // 980g
-	totalBulkCostAbsorbed := absorbedGrams.Mul(costPerGram) // 980 * 30 = 29400.00
-
-	totalPackagingCost := pkgCostPerUnit.Mul(decimal.NewFromInt(int64(unitsProduced))) // 20 * 500 = 10000.00
-	totalPackCost := totalBulkCostAbsorbed.Add(totalPackagingCost) // 29400 + 10000 = 39400.00
-
-	unitHPP := totalPackCost.Div(decimal.NewFromInt(int64(unitsProduced))).Round(2) // 39400 / 20 = 1970.00
-	expectedHPP := decimal.NewFromFloat(1970.00)
-
-	if !unitHPP.Equal(expectedHPP) {
-		t.Errorf("expected unit HPP %s, got %s", expectedHPP, unitHPP)
+	if total != 120000 {
+		t.Fatalf("expected totalCost=120000, got %d", total)
 	}
+	if !cpg.Equal(decimal.NewFromInt(40)) {
+		t.Fatalf("expected costPerGram=40.000000, got %s", cpg.StringFixed(6))
+	}
+}
 
-	// Waste alone cost check: 40 * 30 = 1200
-	wasteCost := wasteWeight.Mul(costPerGram).Round(2)
-	expectedWasteCost := decimal.NewFromInt(1200)
-	if !wasteCost.Equal(expectedWasteCost) {
-		t.Errorf("expected waste cost %s, got %s", expectedWasteCost, wasteCost)
+func TestCalcPackagingWeightedAvg(t *testing.T) {
+	// Old stock 50 @ 300.00 + 100 @ total 45000 (unit 450) => 60000 / 150 = 400.00
+	newStock, unitCost, newAvg, err := CalcPackagingWeightedAvg(50, decimal.NewFromInt(300), 100, 45000)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if newStock != 150 {
+		t.Fatalf("expected newStock=150, got %d", newStock)
+	}
+	if !unitCost.Equal(decimal.NewFromInt(450)) {
+		t.Fatalf("expected unitCost=450, got %s", unitCost.String())
+	}
+	if !newAvg.Equal(decimal.NewFromInt(400)) {
+		t.Fatalf("expected newAvg=400, got %s", newAvg.String())
+	}
+}
+
+func TestCalcRepackingBatchAndAntiDoubleCountingWaste(t *testing.T) {
+	// Weight used = 1000g, waste = 40g, tasting = 10g @ Rp 40/g.
+	// Tasting cost = 10 * 40 = 400.
+	// Allocatable snack cost = (1000 - 10) * 40 = 39.600 (waste 40g is absorbed in HPP!).
+	// Outputs: 12x Small 50g (600g, pkg=500) + 3x Regular 100g (300g, pkg=700).
+	// Total target weight = 900g.
+	// Small share = 600/900 = 2/3 -> 26.400 / 12 = 2.200 + 500 = Rp 2.700.
+	// Regular share = 300/900 = 1/3 -> 13.200 / 3 = 4.400 + 700 = Rp 5.100.
+	cpg := decimal.NewFromInt(40)
+	res, err := CalcRepackingBatch(1000, 40, 10, cpg, []RepackOutputCalcInput{
+		{VariantID: "v-small", TargetWeightGrams: 50, UnitsProduced: 12, PkgCostPerUnit: decimal.NewFromInt(500)},
+		{VariantID: "v-reg", TargetWeightGrams: 100, UnitsProduced: 3, PkgCostPerUnit: decimal.NewFromInt(700)},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.TastingCost != 400 {
+		t.Fatalf("expected TastingCost=400, got %d", res.TastingCost)
+	}
+	if res.TotalPackagingCost != (12*500 + 3*700) {
+		t.Fatalf("expected TotalPackagingCost=8100, got %d", res.TotalPackagingCost)
+	}
+	if res.TotalBatchCost != (39600 + 8100) {
+		t.Fatalf("expected TotalBatchCost=47700, got %d", res.TotalBatchCost)
+	}
+	if res.Outputs[0].UnitHPP != 2700 {
+		t.Fatalf("expected Small UnitHPP=2700, got %d", res.Outputs[0].UnitHPP)
+	}
+	if res.Outputs[1].UnitHPP != 5100 {
+		t.Fatalf("expected Regular UnitHPP=5100, got %d", res.Outputs[1].UnitHPP)
+	}
+}
+
+func TestCalcWeightedAvgHPP(t *testing.T) {
+	if got := CalcWeightedAvgHPP(0, 0, 10, 2700); got != 2700 {
+		t.Fatalf("expected old_stock=0 HPP=2700, got %d", got)
+	}
+	// 10 packs @ 2400 + 10 packs @ 3000 = 2700 avg
+	if got := CalcWeightedAvgHPP(10, 2400, 10, 3000); got != 2700 {
+		t.Fatalf("expected weighted avg HPP=2700, got %d", got)
 	}
 }

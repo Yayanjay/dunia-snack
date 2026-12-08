@@ -1,5 +1,5 @@
 # Multi-stage build for Svelte Frontend & Nginx Web Server
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -10,13 +10,11 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-# Set API URL to relative /api for same-origin proxy
 ARG VITE_API_URL=/api
 ENV VITE_API_URL=$VITE_API_URL
 
 RUN pnpm build
 
-# Production Nginx runtime
 FROM nginx:1.27-alpine
 
 COPY --from=builder /app/dist /usr/share/nginx/html

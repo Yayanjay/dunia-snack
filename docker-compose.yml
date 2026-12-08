@@ -1,21 +1,19 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: dunia_snack_postgres
-    restart: unless-stopped
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: dunia_snack_backend_dev
     environment:
-      POSTGRES_USER: dunia
-      POSTGRES_PASSWORD: dunia_password
-      POSTGRES_DB: dunia_snack_db
+      PORT: 8081
+      DATABASE_PATH: /app/data/dunia_snack.db
+      ENV: development
+      APP_PIN: ${APP_PIN:-123456}
+      CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8085
     ports:
-      - "5434:5432"
+      - "8081:8081"
     volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dunia -d dunia_snack_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      - sqlite_dev_data:/app/data
 
 volumes:
-  pgdata:
+  sqlite_dev_data:

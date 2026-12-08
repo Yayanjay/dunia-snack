@@ -1,34 +1,278 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  background-color: #fff8f5;
-  color: #1f1b17;
-  -webkit-tap-highlight-color: transparent;
+/* =========================================================================
+   DUNIA SNACK ERP v2.1 — MONOCHROME STUDIO DESIGN TOKENS
+   ========================================================================= */
+.ds-app {
+  color-scheme: light;
+  font-family: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Liberation Sans", sans-serif;
+
+  --ds-bg: #F5F5F7;
+  --ds-sidebar: #ECECEF;
+  --ds-surface: #FFFFFF;
+  --ds-subtle: #FAFAFB;
+  --ds-muted-bg: #E4E4E7;
+  --ds-hover: rgba(17, 17, 17, 0.045);
+
+  --ds-border: rgba(17, 17, 17, 0.08);
+  --ds-border-strong: rgba(17, 17, 17, 0.16);
+
+  --ds-ink: #111111;
+  --ds-ink-2: #52525B;
+  --ds-ink-3: #71717A;
+
+  --ds-accent: #18181B;
+  --ds-accent-hover: #27272A;
+  --ds-accent-fg: #FFFFFF;
+  --ds-accent-soft: #F4F4F5;
+  --ds-accent-border: rgba(24, 24, 27, 0.22);
+  --ds-accent-text: #18181B;
+  --ds-accent-shadow: rgba(17, 17, 17, 0.20);
+  --ds-logo-stripe: #A1A1AA;
+
+  --ds-chip-bg: #18181B;
+  --ds-chip-fg: #FFFFFF;
+  --ds-chip-hover: #27272A;
+
+  --ds-dock-bg: #18181B;
+  --ds-dock-fg: #FFFFFF;
+  --ds-dock-sub: #A1A1AA;
+  --ds-dock-surface: #27272A;
+  --ds-dock-border: #3F3F46;
+  --ds-dock-profit: #4ADE80;
+  --ds-dock-danger: #FCA5A5;
+
+  --ds-profit: #15803D;
+  --ds-profit-soft: #ECFDF3;
+  --ds-danger: #DC2626;
+  --ds-danger-bg: #DC2626;
+  --ds-danger-hover: #B91C1C;
+  --ds-danger-soft: #FEF2F2;
+  --ds-danger-border: #FECACA;
+  --ds-warn: #B45309;
+  --ds-warn-dot: #D97706;
+  --ds-warn-soft: #FEF3C7;
+  --ds-info: #0369A1;
+
+  --ds-pay-cash: #15803D;
+  --ds-pay-cash-soft: #ECFDF3;
+  --ds-pay-qris: #0369A1;
+  --ds-pay-qris-soft: #F0F9FF;
+  --ds-pay-tf: #4F46E5;
+  --ds-pay-tf-soft: #EEF2FF;
+
+  --ds-chart-rev: #D4D4D8;
+  --ds-chart-net: #15803D;
+  --ds-chart-grid: rgba(17, 17, 17, 0.07);
+  --ds-chart-axis: rgba(17, 17, 17, 0.15);
+  --ds-donut-track: #E4E4E7;
+
+  --ds-pouch-1: #F7F3F1;
+  --ds-pouch-2: #F7F5EE;
+  --ds-pouch-3: #F5F1EF;
+  --ds-pouch-badge-bg: rgba(255, 255, 255, 0.92);
+  --ds-pouch-badge-fg: #111111;
+  --ds-pouch-shadow: rgba(17, 17, 17, 0.08);
+
+  --ds-card-ring: rgba(17, 17, 17, 0.07);
+  --ds-card-shadow: rgba(17, 17, 17, 0.04);
+  --ds-disabled-bg: #D4D4D8;
+  --ds-disabled-fg: #52525B;
 }
 
-/* Material Symbols Outlined helper */
-.material-symbols-outlined {
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-  display: inline-block;
-  vertical-align: middle;
-  line-height: 1;
-  user-select: none;
+.tabular-nums { font-variant-numeric: tabular-nums; }
+.ds-app ::selection { background-color: var(--ds-accent-soft); color: var(--ds-accent-text); }
+.ds-app input, .ds-app select, .ds-app textarea { caret-color: var(--ds-accent); }
+.ds-app button:focus-visible, .ds-app input:focus-visible, .ds-app select:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+.ds-app h1, .ds-app h2, .ds-app h3 { text-wrap: balance; letter-spacing: -0.02em; }
+.ds-app p { text-wrap: pretty; }
+.ds-ease { transition: all 160ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+.ds-bg { background-color: var(--ds-bg); }
+.ds-sidebar { background-color: var(--ds-sidebar); }
+.ds-surface { background-color: var(--ds-surface); }
+.ds-subtle { background-color: var(--ds-subtle); }
+.ds-muted-bg { background-color: var(--ds-muted-bg); }
+
+.ds-ink { color: var(--ds-ink); }
+.ds-ink-2 { color: var(--ds-ink-2); }
+.ds-ink-3 { color: var(--ds-ink-3); }
+.ds-accent-text { color: var(--ds-accent-text); }
+.ds-accent-soft { background-color: var(--ds-accent-soft); }
+.ds-accent-dot { background-color: var(--ds-accent); }
+.ds-profit-text { color: var(--ds-profit); }
+.ds-profit-soft { background-color: var(--ds-profit-soft); }
+.ds-danger-text { color: var(--ds-danger); }
+.ds-danger-soft { background-color: var(--ds-danger-soft); }
+.ds-warn-text { color: var(--ds-warn); }
+.ds-warn-dot { background-color: var(--ds-warn-dot); }
+.ds-warn-soft { background-color: var(--ds-warn-soft); }
+.ds-info-text { color: var(--ds-info); }
+
+.ds-border { border: 1px solid var(--ds-border); }
+.ds-border-b { border-bottom: 1px solid var(--ds-border); }
+.ds-border-t { border-top: 1px solid var(--ds-border); }
+.ds-border-r { border-right: 1px solid var(--ds-border); }
+.ds-border-l { border-left: 1px solid var(--ds-border); }
+.ds-border-y { border-top: 1px solid var(--ds-border); border-bottom: 1px solid var(--ds-border); }
+.ds-border-dashed-t { border-top: 1px dashed var(--ds-border-strong); }
+.ds-accent-border { border: 1px solid var(--ds-accent-border); }
+.ds-danger-border { border: 1px solid var(--ds-danger-border); }
+.ds-divide > * + * { border-top: 1px solid var(--ds-border); }
+.ds-divide-x > * + * { border-left: 1px solid var(--ds-border); }
+
+.ds-card {
+  box-shadow: 0 1px 2px var(--ds-card-shadow), 0 0 0 1px var(--ds-card-ring);
+}
+.ds-card-interactive:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px -8px var(--ds-card-shadow), 0 0 0 1px var(--ds-border-strong);
+}
+.ds-card-selected {
+  box-shadow: 0 0 0 2px var(--ds-accent), 0 8px 20px -6px var(--ds-accent-shadow);
+}
+.ds-pill-active {
+  box-shadow: 0 1px 2px var(--ds-card-shadow), 0 0 0 1px var(--ds-border);
 }
 
-/* Tabular figures for monetary & weight numbers */
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+.ds-btn-accent {
+  background-color: var(--ds-accent);
+  color: var(--ds-accent-fg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px var(--ds-accent-shadow);
+}
+.ds-btn-accent:hover { background-color: var(--ds-accent-hover); }
+
+.ds-btn-disabled {
+  background-color: var(--ds-disabled-bg);
+  color: var(--ds-disabled-fg);
+  cursor: not-allowed;
 }
 
-/* Safe area insets for mobile iOS / Android PWA */
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 1rem);
+.ds-btn-chip {
+  background-color: var(--ds-chip-bg);
+  color: var(--ds-chip-fg);
 }
-.pt-safe {
-  padding-top: env(safe-area-inset-top, 1rem);
+.ds-btn-chip:hover { background-color: var(--ds-chip-hover); }
+
+.ds-btn-muted {
+  background-color: var(--ds-muted-bg);
+  color: var(--ds-ink);
 }
+.ds-btn-muted:hover { background-color: var(--ds-border-strong); }
+
+.ds-btn-danger {
+  background-color: var(--ds-danger-bg);
+  color: #FFFFFF;
+}
+.ds-btn-danger:hover { background-color: var(--ds-danger-hover); }
+
+.ds-btn-danger-outline {
+  border: 1px solid var(--ds-danger-border);
+  color: var(--ds-danger);
+  background-color: transparent;
+}
+.ds-btn-danger-outline:hover { background-color: var(--ds-danger-soft); }
+
+.ds-nav-hover:hover {
+  background-color: var(--ds-hover);
+  color: var(--ds-ink);
+}
+.ds-accent-soft-hover:hover { background-color: var(--ds-accent-soft); }
+
+.ds-input {
+  background-color: var(--ds-subtle);
+  border: 1px solid var(--ds-border-strong);
+  color: var(--ds-ink);
+}
+.ds-input-surface {
+  background-color: var(--ds-surface);
+  border: 1px solid var(--ds-border-strong);
+  color: var(--ds-ink);
+}
+.ds-input-error {
+  background-color: var(--ds-danger-soft);
+  border: 1px solid var(--ds-danger);
+  color: var(--ds-ink);
+}
+.ds-input::placeholder,
+.ds-input-surface::placeholder,
+.ds-input-error::placeholder {
+  color: var(--ds-ink-3);
+}
+
+.ds-dock {
+  background-color: var(--ds-dock-bg);
+  color: var(--ds-dock-fg);
+  border: 1px solid var(--ds-dock-border);
+}
+.ds-dock .ds-btn-accent {
+  background-color: #FFFFFF;
+  color: #111111;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.ds-dock .ds-btn-accent:hover {
+  background-color: #F4F4F5;
+}
+.ds-dock-sub { color: var(--ds-dock-sub); }
+.ds-dock-pill { background-color: var(--ds-dock-surface); color: var(--ds-dock-fg); }
+.ds-dock-profit { color: var(--ds-dock-profit); }
+.ds-dock-danger { color: var(--ds-dock-danger); }
+.ds-dock-input {
+  background-color: var(--ds-dock-surface);
+  border: 1px solid var(--ds-dock-border);
+  color: var(--ds-dock-fg);
+}
+.ds-dock-input::placeholder { color: var(--ds-dock-sub); }
+.ds-dock-pay-cash { background-color: var(--ds-pay-cash); color: var(--ds-chip-fg); }
+.ds-dock-pay-qris { background-color: var(--ds-pay-qris); color: var(--ds-chip-fg); }
+.ds-dock-pay-idle { background-color: var(--ds-dock-surface); color: var(--ds-dock-sub); }
+
+.ds-mobile-fade {
+  background: linear-gradient(to top, var(--ds-bg) 55%, transparent);
+}
+.ds-mobile-bottom {
+  background-color: var(--ds-surface);
+  border-top: 1px solid var(--ds-border);
+}
+
+.ds-modal-backdrop { background-color: rgba(11, 15, 23, 0.54); }
+
+.ds-pouch-badge {
+  background-color: var(--ds-pouch-badge-bg);
+  color: var(--ds-pouch-badge-fg);
+}
+.ds-pouch-key {
+  background-color: var(--ds-pouch-badge-bg);
+  color: var(--ds-ink-2);
+}
+.ds-pos-add-idle {
+  background-color: var(--ds-muted-bg);
+  color: var(--ds-ink-2);
+}
+.group:hover .ds-pos-add-idle {
+  background-color: var(--ds-chip-bg);
+  color: var(--ds-chip-fg);
+}
+
+.ds-selected-outline {
+  border: 1px solid var(--ds-ink);
+  background-color: var(--ds-subtle);
+}
+
+.ds-pay-cash-active { border: 1px solid var(--ds-pay-cash); background-color: var(--ds-pay-cash-soft); color: var(--ds-pay-cash); }
+.ds-pay-qris-active { border: 1px solid var(--ds-pay-qris); background-color: var(--ds-pay-qris-soft); color: var(--ds-pay-qris); }
+.ds-pay-tf-active   { border: 1px solid var(--ds-pay-tf);   background-color: var(--ds-pay-tf-soft);   color: var(--ds-pay-tf); }
+.ds-badge-cash { background-color: var(--ds-pay-cash-soft); color: var(--ds-pay-cash); }
+.ds-badge-qris { background-color: var(--ds-pay-qris-soft); color: var(--ds-pay-qris); }
+.ds-badge-tf   { background-color: var(--ds-pay-tf-soft);   color: var(--ds-pay-tf); }
+.ds-badge-honesty { background-color: var(--ds-warn-soft); color: var(--ds-warn); }
+.ds-badge-void { background-color: var(--ds-danger-soft); color: var(--ds-danger); }
+
+.ds-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+.ds-scroll::-webkit-scrollbar-thumb { background: var(--ds-border-strong); border-radius: 9999px; }
+.ds-scroll::-webkit-scrollbar-track { background: transparent; }

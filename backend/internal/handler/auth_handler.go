@@ -5,23 +5,34 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"dunia-snack-erp/backend/internal/config"
 	"github.com/go-chi/chi/v5"
 )
 
+type failBucket struct {
+	count   int
+	resetAt time.Time
+}
+
 type AuthHandler struct {
-	cfg *config.Config
+	cfg    *config.Config
+	mu     sync.Mutex
+	failed map[string]*failBucket
 }
 
 func NewAuthHandler(cfg *config.Config) *AuthHandler {
-	return &AuthHandler{cfg: cfg}
+	return &AuthHandler{
+		cfg:    cfg,
+		failed: make(map[string]*failBucket),
+	}
 }
 
 type LoginRequest struct {
@@ -34,9 +45,8 @@ type LoginResponse struct {
 	ExpiresIn     int64  `json:"expires_in"`
 }
 
-// GenerateSessionToken creates a stateless HMAC-signed token valid for 30 days
 func (h *AuthHandler) GenerateSessionToken() (string, int64) {
-	const validity = 30 * 24 * 3600 // 30 days in seconds
+	const validity = 30 * 24 * 3600
 	ts := time.Now().Unix()
 	payload := fmt.Sprintf("dunia_owner:%d", ts)
 
@@ -44,11 +54,9 @@ func (h *AuthHandler) GenerateSessionToken() (string, int64) {
 	mac.Write([]byte(payload))
 	sig := hex.EncodeToString(mac.Sum(nil))
 
-	token := fmt.Sprintf("%x.%s", ts, sig)
-	return token, int64(validity)
+	return fmt.Sprintf("%x.%s", ts, sig), int64(validity)
 }
 
-// ValidateSessionToken verifies the HMAC signature and expiration
 func (h *AuthHandler) ValidateSessionToken(token string) bool {
 	parts := strings.Split(token, ".")
 	if len(parts) != 2 {
@@ -59,8 +67,6 @@ func (h *AuthHandler) ValidateSessionToken(token string) bool {
 	if err != nil {
 		return false
 	}
-
-	// Check 30 days expiration
 	if time.Now().Unix() > tsInt+(30*24*3600) {
 		return false
 	}
@@ -73,26 +79,68 @@ func (h *AuthHandler) ValidateSessionToken(token string) bool {
 	return subtle.ConstantTimeCompare([]byte(parts[1]), []byte(expectedSig)) == 1
 }
 
-// Login verifies the owner/cashier PIN and issues a session cookie + bearer token
+func (h *AuthHandler) clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (h *AuthHandler) isRateLimited(ip string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b, ok := h.failed[ip]
+	if !ok {
+		return false
+	}
+	if time.Now().After(b.resetAt) {
+		delete(h.failed, ip)
+		return false
+	}
+	return b.count >= 10
+}
+
+func (h *AuthHandler) recordFailure(ip string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := time.Now()
+	b, ok := h.failed[ip]
+	if !ok || now.After(b.resetAt) {
+		h.failed[ip] = &failBucket{count: 1, resetAt: now.Add(10 * time.Minute)}
+		return
+	}
+	b.count++
+}
+
+func (h *AuthHandler) clearFailures(ip string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.failed, ip)
+}
+
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
-	var req LoginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		JSONError(w, http.StatusBadRequest, "Invalid request body", "BAD_REQUEST", nil)
+	ip := h.clientIP(r)
+	if h.isRateLimited(ip) {
+		JSONError(w, http.StatusTooManyRequests, "Terlalu banyak percobaan PIN gagal, coba lagi nanti", "RATE_LIMITED", nil)
 		return
 	}
 
-	// Constant-time compare PIN to prevent timing side-channel attacks
-	expectedPIN := h.cfg.AppPIN
-	if subtle.ConstantTimeCompare([]byte(req.PIN), []byte(expectedPIN)) != 1 {
-		// Delay slightly to thwart brute force
-		time.Sleep(300 * time.Millisecond)
+	var req LoginRequest
+	if err := DecodeJSON(w, r, &req); err != nil {
+		HandleError(w, err)
+		return
+	}
+
+	if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.PIN)), []byte(h.cfg.AppPIN)) != 1 {
+		h.recordFailure(ip)
+		time.Sleep(150 * time.Millisecond)
 		JSONError(w, http.StatusUnauthorized, "PIN yang Anda masukkan salah", "INVALID_PIN", nil)
 		return
 	}
+	h.clearFailures(ip)
 
 	token, expiresIn := h.GenerateSessionToken()
-
-	// Set HTTP-only secure cookie
 	isProd := h.cfg.Environment == "production"
 	http.SetCookie(w, &http.Cookie{
 		Name:     "dunia_session",
@@ -111,7 +159,6 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// Logout clears the session cookie
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     "dunia_session",
@@ -119,34 +166,31 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
 	})
-
 	JSON(w, http.StatusOK, "Logout berhasil", map[string]bool{"authenticated": false})
 }
 
-// Me checks current authentication status
 func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	if h.IsRequestAuthenticated(r) {
-		JSON(w, http.StatusOK, "Authenticated", map[string]interface{}{
+		JSON(w, http.StatusOK, "Authenticated", map[string]any{
 			"authenticated": true,
 			"role":          "owner",
 		})
 		return
 	}
-
-	JSONError(w, http.StatusUnauthorized, "Belum terautentikasi", "UNAUTHORIZED", map[string]bool{"authenticated": false})
+	JSON(w, http.StatusOK, "Unauthenticated", map[string]any{
+		"authenticated": false,
+	})
 }
 
-// IsRequestAuthenticated checks cookie, Bearer token, or X-App-PIN
 func (h *AuthHandler) IsRequestAuthenticated(r *http.Request) bool {
-	// 1. Check HTTP-only Cookie
 	if cookie, err := r.Cookie("dunia_session"); err == nil && cookie.Value != "" {
 		if h.ValidateSessionToken(cookie.Value) {
 			return true
 		}
 	}
 
-	// 2. Check Authorization: Bearer <token>
 	authHeader := r.Header.Get("Authorization")
 	if strings.HasPrefix(authHeader, "Bearer ") {
 		token := strings.TrimPrefix(authHeader, "Bearer ")
@@ -155,7 +199,6 @@ func (h *AuthHandler) IsRequestAuthenticated(r *http.Request) bool {
 		}
 	}
 
-	// 3. Check X-App-PIN / Idempotency automated test header
 	if pinHeader := r.Header.Get("X-App-PIN"); pinHeader != "" {
 		if subtle.ConstantTimeCompare([]byte(pinHeader), []byte(h.cfg.AppPIN)) == 1 {
 			return true
@@ -165,7 +208,6 @@ func (h *AuthHandler) IsRequestAuthenticated(r *http.Request) bool {
 	return false
 }
 
-// AuthMiddleware protects routes from unauthenticated access
 func (h *AuthHandler) AuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.IsRequestAuthenticated(r) {

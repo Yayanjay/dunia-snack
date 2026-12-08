@@ -2,110 +2,76 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
+	"log"
 	"net/http"
-	"strconv"
+	"strings"
 	"time"
+
+	"dunia-snack-erp/backend/internal/domain"
 )
 
-type ResponseEnvelope struct {
-	StatusCode int         `json:"status_code"`
-	Message    string      `json:"message"`
-	Timestamp  string      `json:"timestamp"`
-	Data       interface{} `json:"data,omitempty"`
-	Error      interface{} `json:"error,omitempty"`
+type Response struct {
+	StatusCode int        `json:"status_code"`
+	Message    string     `json:"message"`
+	Timestamp  string     `json:"timestamp"`
+	Data       any        `json:"data,omitempty"`
+	Error      *ErrorBody `json:"error,omitempty"`
 }
 
-type PaginationMetadata struct {
-	Page       int  `json:"page"`
-	Limit      int  `json:"limit"`
-	TotalItems int  `json:"total_items"`
-	TotalPages int  `json:"total_pages"`
-	HasNext    bool `json:"has_next"`
-	HasPrev    bool `json:"has_prev"`
+type ErrorBody struct {
+	Code    string `json:"code"`
+	Details any    `json:"details,omitempty"`
 }
 
-type PaginatedData struct {
-	Items      interface{}        `json:"items"`
-	Pagination PaginationMetadata `json:"pagination"`
-}
-
-func JSON(w http.ResponseWriter, statusCode int, message string, data interface{}) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-
-	resp := ResponseEnvelope{
-		StatusCode: statusCode,
+func JSON(w http.ResponseWriter, status int, message string, data any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(Response{
+		StatusCode: status,
 		Message:    message,
 		Timestamp:  time.Now().UTC().Format(time.RFC3339),
 		Data:       data,
-	}
-
-	_ = json.NewEncoder(w).Encode(resp)
+	})
 }
 
-func JSONPaginated(w http.ResponseWriter, statusCode int, message string, items interface{}, page, limit, totalItems int) {
-	totalPages := 0
-	if limit > 0 {
-		totalPages = (totalItems + limit - 1) / limit
-	}
-
-	pagData := PaginatedData{
-		Items: items,
-		Pagination: PaginationMetadata{
-			Page:       page,
-			Limit:      limit,
-			TotalItems: totalItems,
-			TotalPages: totalPages,
-			HasNext:    page < totalPages,
-			HasPrev:    page > 1,
-		},
-	}
-
-	JSON(w, statusCode, message, pagData)
-}
-
-func JSONError(w http.ResponseWriter, statusCode int, message, errorCode string, details interface{}) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-
-	errObj := map[string]interface{}{
-		"code": errorCode,
-	}
-	if details != nil {
-		errObj["details"] = details
-	}
-
-	resp := ResponseEnvelope{
-		StatusCode: statusCode,
+func JSONError(w http.ResponseWriter, status int, message, code string, details any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(Response{
+		StatusCode: status,
 		Message:    message,
 		Timestamp:  time.Now().UTC().Format(time.RFC3339),
-		Error:      errObj,
+		Error: &ErrorBody{
+			Code:    code,
+			Details: details,
+		},
+	})
+}
+
+func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1MB body guard
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		if errors.Is(err, io.EOF) {
+			return domain.ErrBadRequest("EMPTY_BODY", "Body permintaan tidak boleh kosong")
+		}
+		if strings.Contains(err.Error(), "http: request body too large") {
+			return &domain.DomainError{Status: http.StatusRequestEntityTooLarge, Code: "BODY_TOO_LARGE", Message: "Ukuran payload melebihi batas 1MB"}
+		}
+		return domain.ErrBadRequest("INVALID_JSON", "Format JSON tidak valid")
 	}
-
-	_ = json.NewEncoder(w).Encode(resp)
+	return nil
 }
 
-func WriteJSON(w http.ResponseWriter, statusCode int, message string, data interface{}) {
-	JSON(w, statusCode, message, data)
-}
-
-func WritePaginated(w http.ResponseWriter, statusCode int, message string, items interface{}, page, limit, totalItems int) {
-	JSONPaginated(w, statusCode, message, items, page, limit, totalItems)
-}
-
-func WriteError(w http.ResponseWriter, statusCode int, message string) {
-	JSONError(w, statusCode, message, "ERROR", nil)
-}
-
-func parsePagination(r *http.Request) (int, int) {
-	page := 1
-	if p, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && p > 0 {
-		page = p
+func HandleError(w http.ResponseWriter, err error) {
+	var dErr *domain.DomainError
+	if errors.As(err, &dErr) {
+		JSONError(w, dErr.Status, dErr.Message, dErr.Code, dErr.Details)
+		return
 	}
-
-	limit := 20
-	if l, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && l > 0 {
-		limit = l
-	}
-	return page, limit
+	log.Printf("ERROR internal handler failure: %v", err)
+	JSONError(w, http.StatusInternalServerError, "Terjadi kesalahan internal server", "INTERNAL_ERROR", nil)
 }

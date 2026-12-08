@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/dunia-snack}"
-POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-dunia_snack_postgres}"
-POSTGRES_USER="${POSTGRES_USER:-dunia}"
-POSTGRES_DB="${POSTGRES_DB:-dunia_snack_db}"
-TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-BACKUP_FILE="${BACKUP_DIR}/dunia_snack_backup_${TIMESTAMP}.sql.gz"
+BACKEND_CONTAINER="${BACKEND_CONTAINER:-dunia_snack_backend}"
+DB_PATH="${DB_PATH:-/app/data/dunia_snack.db}"
+TIMESTAMP="$(date +"%Y%m%d_%H%M%S")"
+TMP_IN_CONTAINER="/tmp/dunia_snack_backup_${TIMESTAMP}.db"
+BACKUP_FILE="${BACKUP_DIR}/dunia_snack_backup_${TIMESTAMP}.db.gz"
 
 mkdir -p "$BACKUP_DIR"
 
-echo "📦 Creating compressed PostgreSQL backup to ${BACKUP_FILE}..."
-docker exec -t "$POSTGRES_CONTAINER" pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" | gzip > "$BACKUP_FILE"
+echo "Creating consistent SQLite VACUUM INTO backup to ${BACKUP_FILE}..."
+docker exec "$BACKEND_CONTAINER" sqlite3 "$DB_PATH" "VACUUM INTO '${TMP_IN_CONTAINER}';"
+docker cp "${BACKEND_CONTAINER}:${TMP_IN_CONTAINER}" - | gzip > "$BACKUP_FILE"
+docker exec "$BACKEND_CONTAINER" rm -f "$TMP_IN_CONTAINER"
 
-echo "✅ Backup completed: $(ls -lh "$BACKUP_FILE" | awk '{print $5, $9}')"
+echo "Backup completed: $(ls -lh "$BACKUP_FILE" | awk '{print $5, $9}')"
 
 # Keep last 14 days of backups
-echo "🧹 Removing backups older than 14 days..."
-find "$BACKUP_DIR" -name "dunia_snack_backup_*.sql.gz" -mtime +14 -delete
-echo "✨ Backup retention maintenance finished."
+find "$BACKUP_DIR" -name "dunia_snack_backup_*.db.gz" -mtime +14 -delete
+echo "Retention cleanup completed."

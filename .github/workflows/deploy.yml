@@ -11,9 +11,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # -------------------------------------------------------------
-  # 1. CI - Backend Tests & Compilation Verification
-  # -------------------------------------------------------------
   test-backend:
     name: Backend Test & Build
     runs-on: ubuntu-latest
@@ -24,7 +21,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version: '1.24'
           cache-dependency-path: backend/go.sum
 
       - name: Download Go Modules
@@ -33,19 +30,16 @@ jobs:
           go mod download
           go mod verify
 
-      - name: Run Go Unit Tests
+      - name: Run Go Tests
         run: |
           cd backend
           go test -v ./...
 
-      - name: Verify Binary Compilation
+      - name: Verify Static Binary Build
         run: |
           cd backend
           CGO_ENABLED=0 go build -ldflags="-s -w" -o /tmp/api ./cmd/api/main.go
 
-  # -------------------------------------------------------------
-  # 2. CI - Frontend Dependencies & Svelte Production Build
-  # -------------------------------------------------------------
   test-frontend:
     name: Frontend Test & Build
     runs-on: ubuntu-latest
@@ -56,7 +50,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -73,9 +67,6 @@ jobs:
           cd frontend
           pnpm build
 
-  # -------------------------------------------------------------
-  # 3. CD - Automated Deployment to VPS via SSH
-  # -------------------------------------------------------------
   deploy:
     name: Deploy to VPS
     needs: [test-backend, test-frontend]
@@ -100,36 +91,24 @@ jobs:
             mkdir -p /home/ubuntu/application
 
             if [ ! -d "$APP_DIR/.git" ]; then
-              echo "Cloning repository..."
               git clone https://github.com/Yayanjay/dunia-snack.git "$APP_DIR"
             fi
 
             cd "$APP_DIR"
-            echo "Pulling latest changes from main..."
             git fetch origin main
             git reset --hard origin/main
 
             if [ ! -f .env ]; then
-              echo "Setting up initial .env..."
               cp .env.production.example .env
-              DB_PASS=$(openssl rand -hex 16)
               SECRET=$(openssl rand -hex 32)
-              sed -i "s/GantiDenganPasswordDatabaseAcakMinimal24Karakter!/$DB_PASS/" .env
               sed -i "s/GantiDenganRandomHexSecretMin64CharUntukSigningToken/$SECRET/" .env
               if ! grep -q "FRONTEND_PORT" .env; then
                 echo "FRONTEND_PORT=8085" >> .env
               fi
             fi
 
-            echo "Building and restarting Docker containers..."
             docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
-
-            echo "Waiting for services to become healthy..."
-            sleep 8
+            sleep 6
             docker compose -f docker-compose.prod.yml ps
-
-            echo "Checking backend health status..."
-            docker exec dunia_snack_backend curl -sf http://localhost:8081/api/health || echo "Backend starting up..."
-
-            echo "Deployment to VPS completed successfully!"
+            docker exec dunia_snack_backend curl -sf http://localhost:8081/api/health
           '

@@ -1,12 +1,12 @@
 {
   "name": "Dunia Snack ERP",
   "short_name": "Dunia Snack",
-  "description": "Office Desk Snack ERP & Mobile Point of Sale",
+  "description": "POS Meja Kantor & Repack Snack ERP",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F8FAFC",
-  "theme_color": "#D97706",
-  "orientation": "portrait",
+  "background_color": "#F5F5F7",
+  "theme_color": "#18181B",
+  "orientation": "any",
   "icons": [
     {
       "src": "/favicon.svg",

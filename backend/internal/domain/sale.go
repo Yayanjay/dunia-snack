@@ -1,61 +1,69 @@
 package domain
 
-import (
-	"time"
-
-	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
-)
-
-type PaymentMethod string
-
-const (
-	PaymentMethodCash     PaymentMethod = "CASH"
-	PaymentMethodQRIS     PaymentMethod = "QRIS"
-	PaymentMethodTransfer PaymentMethod = "TRANSFER"
-)
-
-type SalesTransaction struct {
-	ID             uuid.UUID       `json:"id"`
-	SaleTime       time.Time       `json:"sale_time"`
-	TotalAmount    decimal.Decimal `json:"total_amount"`
-	TotalCOGS      decimal.Decimal `json:"total_cogs"`
-	PaymentMethod  PaymentMethod   `json:"payment_method"`
-	Notes          *string         `json:"notes,omitempty"`
-	IsVoid         bool            `json:"is_void"`
-	VoidReason     *string         `json:"void_reason,omitempty"`
-	VoidedAt       *time.Time      `json:"voided_at,omitempty"`
-	IdempotencyKey *string         `json:"idempotency_key,omitempty"`
-	Items          []SalesItem     `json:"items,omitempty"`
-	CreatedAt      time.Time       `json:"created_at"`
+type SaleItem struct {
+	ID             string `json:"id"`
+	SaleID         string `json:"sale_id"`
+	VariantID      string `json:"variant_id"`
+	ProductName    string `json:"product_name"`
+	VariantLabel   string `json:"variant_label"`
+	Quantity       int64  `json:"quantity"`
+	UnitPrice      int64  `json:"unit_price"`
+	UnitCost       int64  `json:"unit_cost"`
+	SubtotalAmount int64  `json:"subtotal_amount"`
+	SubtotalCOGS   int64  `json:"subtotal_cogs"`
 }
 
-type SalesItem struct {
-	ID             uuid.UUID       `json:"id"`
-	SaleID         uuid.UUID       `json:"sale_id"`
-	VariantID      uuid.UUID       `json:"variant_id"`
-	VariantLabel   string          `json:"variant_label,omitempty"`
-	ProductName    string          `json:"product_name,omitempty"`
-	Quantity       int             `json:"quantity"`
-	UnitPrice      decimal.Decimal `json:"unit_price"`
-	UnitCOGS       decimal.Decimal `json:"unit_cogs"`
-	SubtotalAmount decimal.Decimal `json:"subtotal_amount"`
-	SubtotalCOGS   decimal.Decimal `json:"subtotal_cogs"`
-	CreatedAt      time.Time       `json:"created_at"`
+type Sale struct {
+	ID             string     `json:"id"`
+	SoldAt         string     `json:"sold_at"`
+	SaleChannel    string     `json:"sale_channel"`
+	PaymentMethod  string     `json:"payment_method"`
+	TotalAmount    int64      `json:"total_amount"`
+	TotalCOGS      int64      `json:"total_cogs"`
+	GrossProfit    int64      `json:"gross_profit"`
+	Notes          string     `json:"notes"`
+	IsVoid         bool       `json:"is_void"`
+	VoidedAt       *string    `json:"voided_at,omitempty"`
+	VoidReason     *string    `json:"void_reason,omitempty"`
+	IdempotencyKey *string    `json:"idempotency_key,omitempty"`
+	CreatedAt      string     `json:"created_at"`
+	Items          []SaleItem `json:"items"`
 }
 
-type CreateSaleItemRequest struct {
-	VariantID uuid.UUID `json:"variant_id"`
-	Quantity  int       `json:"quantity"`
+type SaleItemInput struct {
+	VariantID string `json:"variant_id"`
+	Quantity  int64  `json:"quantity"`
 }
 
 type CreateSaleRequest struct {
-	PaymentMethod  PaymentMethod           `json:"payment_method"`
-	Notes          *string                 `json:"notes,omitempty"`
-	IdempotencyKey *string                 `json:"idempotency_key,omitempty"`
-	Items          []CreateSaleItemRequest `json:"items"`
+	SaleChannel    string          `json:"sale_channel"`
+	PaymentMethod  string          `json:"payment_method"`
+	Notes          string          `json:"notes"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	Items          []SaleItemInput `json:"items"`
 }
 
 type VoidSaleRequest struct {
 	Reason string `json:"reason"`
+}
+
+type StockAdjustment struct {
+	ID             string  `json:"id"`
+	VariantID      *string `json:"variant_id,omitempty"`
+	BulkPurchaseID *string `json:"bulk_purchase_id,omitempty"`
+	Label          string  `json:"label"`
+	AdjustmentType string  `json:"adjustment_type"`
+	QuantityChange int64   `json:"quantity_change"`
+	UnitLabel      string  `json:"unit_label"`
+	CostAmount     int64   `json:"cost_amount"`
+	ReferenceID    *string `json:"reference_id,omitempty"`
+	Notes          string  `json:"notes"`
+	CreatedAt      string  `json:"created_at"`
+}
+
+type CreateAdjustmentRequest struct {
+	VariantID      string `json:"variant_id"`
+	AdjustmentType string `json:"adjustment_type"` // OWNER_CONSUMPTION | WASTE_DAMAGE
+	Quantity       int64  `json:"quantity"`
+	Notes          string `json:"notes"`
 }

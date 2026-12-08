@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -14,7 +14,7 @@ import (
 	"dunia-snack-erp/backend/internal/handler"
 	"dunia-snack-erp/backend/internal/repository"
 	"dunia-snack-erp/backend/internal/service"
-
+	"dunia-snack-erp/backend/migrations"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -22,133 +22,111 @@ import (
 
 func main() {
 	cfg := config.Load()
-	ctx := context.Background()
 
-	pool, err := repository.NewDBPool(ctx, cfg.DatabaseURL)
+	db, err := repository.OpenSQLite(cfg.DatabasePath)
 	if err != nil {
-		log.Printf("DB connection pool initialization note: %v\n", err)
-	} else {
-		defer pool.Close()
+		log.Fatalf("FATAL: open sqlite %s: %v", cfg.DatabasePath, err)
+	}
+	defer db.Close()
+
+	if err := repository.RunMigrations(context.Background(), db, migrations.Files); err != nil {
+		log.Fatalf("FATAL: run sqlite migrations: %v", err)
 	}
 
-	r := chi.NewRouter()
+	// Repositories
+	catalogRepo := repository.NewCatalogRepository(db)
+	procurementRepo := repository.NewProcurementRepository(db)
+	repackingRepo := repository.NewRepackingRepository(db)
+	saleRepo := repository.NewSaleRepository(db)
+	opnameRepo := repository.NewOpnameRepository(db)
+	reportRepo := repository.NewReportRepository(db, catalogRepo)
 
-	// Base middleware
+	// Services
+	catalogSvc := service.NewCatalogService(catalogRepo)
+	procurementSvc := service.NewProcurementService(procurementRepo)
+	repackingSvc := service.NewRepackingService(repackingRepo)
+	saleSvc := service.NewSaleService(saleRepo)
+	opnameSvc := service.NewOpnameService(opnameRepo)
+	reportSvc := service.NewReportService(reportRepo)
+
+	// Handlers
+	authHandler := handler.NewAuthHandler(cfg)
+	healthHandler := handler.NewHealthHandler(db)
+	catalogHandler := handler.NewCatalogHandler(catalogSvc)
+	procurementHandler := handler.NewProcurementHandler(procurementSvc)
+	repackingHandler := handler.NewRepackingHandler(repackingSvc)
+	saleHandler := handler.NewSaleHandler(saleSvc)
+	opnameHandler := handler.NewOpnameHandler(opnameSvc)
+	reportHandler := handler.NewReportHandler(reportSvc)
+
+	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(60 * time.Second))
-
-	// Global Security Headers (SEC-001 Defense)
-	r.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
-			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-			w.Header().Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
-			next.ServeHTTP(w, r)
-		})
-	})
-
-	// Global 1MB payload limit middleware to defend against DoS via oversized request bodies
-	r.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Body != nil {
-				r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-			}
-			next.ServeHTTP(w, r)
-		})
-	})
-
-	// CORS configuration for mobile PWA frontend (hardened against wildcard credentials)
+	r.Use(securityHeaders)
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins: []string{
-			"http://localhost:5173", "http://localhost:5174", "http://localhost:5175",
-			"http://localhost:4173", "http://localhost:3000", "http://127.0.0.1:5173",
-			"http://127.0.0.1:5175", "http://localhost:8080",
-		},
-		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "X-Idempotency-Key", "Idempotency-Key", "X-App-PIN"},
-		ExposedHeaders:   []string{"Link"},
+		AllowedOrigins:   cfg.CORSAllowedOrigins,
+		AllowedMethods:   []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-App-PIN", "X-Idempotency-Key"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
 
-	// Initialize Repositories & Services
-	authHandler := handler.NewAuthHandler(cfg)
-
-	productRepo := repository.NewProductRepository(pool)
-	productService := service.NewProductService(productRepo)
-	productHandler := handler.NewProductHandler(productService)
-
-	bulkPurchaseRepo := repository.NewBulkPurchaseRepository(pool)
-	bulkPurchaseService := service.NewBulkPurchaseService(bulkPurchaseRepo, productRepo)
-	bulkPurchaseHandler := handler.NewBulkPurchaseHandler(bulkPurchaseService)
-
-	repackingRepo := repository.NewRepackingRepository(pool)
-	repackingService := service.NewRepackingService(repackingRepo)
-	repackingHandler := handler.NewRepackingHandler(repackingService)
-
-	saleRepo := repository.NewSaleRepository(pool)
-	saleService := service.NewSaleService(saleRepo)
-	saleHandler := handler.NewSaleHandler(saleService)
-
-	inventoryRepo := repository.NewInventoryRepository(pool)
-	inventoryService := service.NewInventoryService(inventoryRepo)
-	inventoryHandler := handler.NewInventoryHandler(inventoryService)
-
-	dashboardRepo := repository.NewDashboardRepository(pool)
-	dashboardService := service.NewDashboardService(dashboardRepo)
-	dashboardHandler := handler.NewDashboardHandler(dashboardService)
-
-	// API Routes
 	r.Route("/api", func(api chi.Router) {
-		// Public Endpoints
-		api.Get("/health", handler.HealthCheck)
+		api.Get("/health", healthHandler.Check)
 		authHandler.RegisterRoutes(api)
 
-		// Protected Endpoints (SEC-003 Hardening)
-		api.Group(func(protected chi.Router) {
-			protected.Use(authHandler.AuthMiddleware)
-
-			productHandler.RegisterRoutes(protected)
-			bulkPurchaseHandler.RegisterRoutes(protected)
-			repackingHandler.RegisterRoutes(protected)
-			saleHandler.RegisterRoutes(protected)
-			inventoryHandler.RegisterRoutes(protected)
-			dashboardHandler.RegisterRoutes(protected)
+		api.Group(func(priv chi.Router) {
+			priv.Use(authHandler.AuthMiddleware)
+			catalogHandler.RegisterRoutes(priv)
+			procurementHandler.RegisterRoutes(priv)
+			repackingHandler.RegisterRoutes(priv)
+			saleHandler.RegisterRoutes(priv)
+			opnameHandler.RegisterRoutes(priv)
+			reportHandler.RegisterRoutes(priv)
 		})
 	})
 
-	server := &http.Server{
-		Addr:         ":" + cfg.Port,
-		Handler:      r,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
-		IdleTimeout:  60 * time.Second,
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
-	// Graceful shutdown
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
-
+	errCh := make(chan error, 1)
 	go func() {
-		fmt.Printf("🚀 Dunia Snack ERP Backend running on port %s (env: %s)\n", cfg.Port, cfg.Environment)
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("Server listen error: %v", err)
+		log.Printf("Dunia Snack ERP v2.1 API listening on :%s (SQLite: %s)", cfg.Port, cfg.DatabasePath)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
 		}
 	}()
 
-	<-stop
-	log.Println("Shutting down server gracefully...")
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		log.Fatalf("Server shutdown failed: %v", err)
+	select {
+	case err := <-errCh:
+		log.Fatalf("server error: %v", err)
+	case sig := <-sigCh:
+		log.Printf("received signal %v, shutting down gracefully...", sig)
 	}
 
-	log.Println("Server exited cleanly.")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Printf("graceful shutdown error: %v", err)
+	}
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		next.ServeHTTP(w, r)
+	})
 }

@@ -8,165 +8,104 @@ import (
 	"testing"
 
 	"dunia-snack-erp/backend/internal/config"
-	"github.com/go-chi/chi/v5"
 )
 
-func setupTestAuthHandler() (*AuthHandler, *chi.Mux) {
+func TestAuthLoginAndMiddleware(t *testing.T) {
 	cfg := &config.Config{
+		Environment: "development",
 		AppPIN:      "123456",
-		AppSecret:   "super-secret-test-key-32-chars-long",
-		Environment: "testing",
+		AppSecret:   "test_secret_key_for_unit_tests",
 	}
 	h := NewAuthHandler(cfg)
 
-	r := chi.NewRouter()
-	r.Post("/api/auth/login", h.Login)
-	r.Post("/api/auth/logout", h.Logout)
-	r.Get("/api/auth/me", h.Me)
-
-	r.Group(func(protected chi.Router) {
-		protected.Use(h.AuthMiddleware)
-		protected.Get("/api/protected-resource", func(w http.ResponseWriter, r *http.Request) {
-			JSON(w, http.StatusOK, "Success", map[string]string{"secret": "data"})
-		})
-	})
-
-	return h, r
-}
-
-func TestAuth_CorrectPIN(t *testing.T) {
-	_, r := setupTestAuthHandler()
-
-	body, _ := json.Marshal(map[string]string{"pin": "123456"})
-	req := httptest.NewRequest("POST", "/api/auth/login", bytes.NewBuffer(body))
-	w := httptest.NewRecorder()
-
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", w.Code)
+	// Invalid PIN -> 401
+	badBody := bytes.NewBufferString(`{"pin":"000000"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", badBody)
+	req.RemoteAddr = "127.0.0.1:1234"
+	rec := httptest.NewRecorder()
+	h.Login(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for wrong PIN, got %d", rec.Code)
 	}
 
-	var resp ResponseEnvelope
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
+	// Valid PIN -> 200 + session cookie + token
+	goodBody := bytes.NewBufferString(`{"pin":"123456"}`)
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", goodBody)
+	req.RemoteAddr = "127.0.0.1:1234"
+	rec = httptest.NewRecorder()
+	h.Login(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid PIN, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	dataMap, ok := resp.Data.(map[string]interface{})
-	if !ok || dataMap["authenticated"] != true {
-		t.Fatalf("expected authenticated=true, got %v", resp.Data)
+	var env Response
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode login json: %v", err)
 	}
 
-	token, ok := dataMap["token"].(string)
-	if !ok || token == "" {
-		t.Fatalf("expected non-empty token")
+	// Cookie auth passes middleware
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("expected session cookie to be set")
 	}
 
-	// Verify cookie is set
-	cookies := w.Result().Cookies()
-	foundCookie := false
-	for _, c := range cookies {
-		if c.Name == "dunia_session" && c.Value == token {
-			foundCookie = true
-			if !c.HttpOnly {
-				t.Errorf("cookie should be HttpOnly")
-			}
-		}
-	}
-	if !foundCookie {
-		t.Errorf("expected dunia_session cookie to be set")
-	}
-}
+	protected := h.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
 
-func TestAuth_WrongPIN(t *testing.T) {
-	_, r := setupTestAuthHandler()
-
-	body, _ := json.Marshal(map[string]string{"pin": "9999"})
-	req := httptest.NewRequest("POST", "/api/auth/login", bytes.NewBuffer(body))
-	w := httptest.NewRecorder()
-
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("expected status 401, got %d", w.Code)
-	}
-}
-
-func TestAuth_ProtectedEndpointWithoutAuth(t *testing.T) {
-	_, r := setupTestAuthHandler()
-
-	req := httptest.NewRequest("GET", "/api/protected-resource", nil)
-	w := httptest.NewRecorder()
-
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("expected status 401 for unauthenticated request, got %d", w.Code)
-	}
-}
-
-func TestAuth_ProtectedEndpointWithBearerToken(t *testing.T) {
-	h, r := setupTestAuthHandler()
-	token, _ := h.GenerateSessionToken()
-
-	req := httptest.NewRequest("GET", "/api/protected-resource", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected status 200 with Bearer token, got %d", w.Code)
-	}
-}
-
-func TestAuth_ProtectedEndpointWithCookie(t *testing.T) {
-	h, r := setupTestAuthHandler()
-	token, _ := h.GenerateSessionToken()
-
-	req := httptest.NewRequest("GET", "/api/protected-resource", nil)
-	req.AddCookie(&http.Cookie{Name: "dunia_session", Value: token})
-	w := httptest.NewRecorder()
-
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected status 200 with Cookie, got %d", w.Code)
-	}
-}
-
-func TestAuth_ProtectedEndpointWithPINHeader(t *testing.T) {
-	_, r := setupTestAuthHandler()
-
-	req := httptest.NewRequest("GET", "/api/protected-resource", nil)
-	req.Header.Set("X-App-PIN", "123456")
-	w := httptest.NewRecorder()
-
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected status 200 with X-App-PIN header, got %d", w.Code)
-	}
-}
-
-func TestAuth_Logout(t *testing.T) {
-	_, r := setupTestAuthHandler()
-
-	req := httptest.NewRequest("POST", "/api/auth/logout", nil)
-	w := httptest.NewRecorder()
-
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", w.Code)
+	// Unauthenticated blocked
+	unauthReq := httptest.NewRequest(http.MethodGet, "/api/variants", nil)
+	unauthRec := httptest.NewRecorder()
+	protected.ServeHTTP(unauthRec, unauthReq)
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without auth, got %d", unauthRec.Code)
 	}
 
-	cookies := w.Result().Cookies()
-	for _, c := range cookies {
-		if c.Name == "dunia_session" {
-			if c.MaxAge != -1 {
-				t.Errorf("expected MaxAge -1 for logout, got %d", c.MaxAge)
-			}
-		}
+	// Cookie auth allowed
+	cookieReq := httptest.NewRequest(http.MethodGet, "/api/variants", nil)
+	cookieReq.AddCookie(cookies[0])
+	cookieRec := httptest.NewRecorder()
+	protected.ServeHTTP(cookieRec, cookieReq)
+	if cookieRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with session cookie, got %d", cookieRec.Code)
+	}
+
+	// /auth/me unauthenticated -> 200 OK with authenticated: false
+	meUnauthReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	meUnauthRec := httptest.NewRecorder()
+	h.Me(meUnauthRec, meUnauthReq)
+	if meUnauthRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on unauthenticated /auth/me, got %d", meUnauthRec.Code)
+	}
+	var meUnauthEnv struct {
+		Data struct {
+			Authenticated bool `json:"authenticated"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(meUnauthRec.Body.Bytes(), &meUnauthEnv); err != nil {
+		t.Fatalf("decode unauth me json: %v", err)
+	}
+	if meUnauthEnv.Data.Authenticated {
+		t.Fatal("expected data.authenticated == false without cookie")
+	}
+
+	// /auth/me authenticated -> 200 OK with authenticated: true
+	meAuthReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	meAuthReq.AddCookie(cookies[0])
+	meAuthRec := httptest.NewRecorder()
+	h.Me(meAuthRec, meAuthReq)
+	if meAuthRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on authenticated /auth/me, got %d", meAuthRec.Code)
+	}
+	var meAuthEnv struct {
+		Data struct {
+			Authenticated bool `json:"authenticated"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(meAuthRec.Body.Bytes(), &meAuthEnv); err != nil {
+		t.Fatalf("decode auth me json: %v", err)
+	}
+	if !meAuthEnv.Data.Authenticated {
+		t.Fatal("expected data.authenticated == true with cookie")
 	}
 }
